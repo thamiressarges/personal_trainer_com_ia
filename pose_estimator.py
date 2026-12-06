@@ -41,29 +41,42 @@ def draw_landmarks_on_image(rgb_image, detection_result):
 cap = cv2.VideoCapture(filename=file_name)
 
 options = python.vision.PoseLandmarkerOptions(
-    base_option = python.BaseOptions(model_asset_path=model_path),
-    running_model= python.vision.RunningMode.VIDEO
+    base_options = python.BaseOptions(model_asset_path=model_path),
+    running_mode= python.vision.RunningMode.VIDEO
 )
 
 with python.vision.PoseLandmarker.create_from_options(options) as landmarker:
 
-    while (cap.isOpened()):
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    calc_ts = 0
+
+    while cap.isOpened():
         ret, frame = cap.read()
-        fps = cap.get(cv2.CAP_PROP_FPS)
-        calc_ts = [0,0]
 
-        if ret:
-            frame = cv2.resize(frame, None, fx=0.3, fy=0.3)
+        if not ret:
+            break
 
-            mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame)
-            calc_ts.append(int(calc_ts[-1] + 1000/fps))
+        frame = cv2.resize(frame, None, fx=0.3, fy=0.3)
 
-            detection_result = landmarker.detect_for_video(mp_image, calc_ts[-1])
-            cv2.imshow('Video', frame)
+        mp_image = mp.Image(
+            image_format=mp.ImageFormat.SRGB,
+            data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        )
 
-            if cv2.waitKey(25) & 0xFF == ord('q'):
-                break
-        else:
+        calc_ts += int(1000 / fps)
+
+        detection_result = landmarker.detect_for_video(mp_image, calc_ts)
+
+        annotated_image = draw_landmarks_on_image(
+            mp_image.numpy_view(),
+            detection_result
+        )
+
+        frame = draw_landmarks_on_image(frame, detection_result)
+
+        cv2.imshow('Video', cv2.cvtColor(annotated_image, cv2.COLOR_RGB2BGR))
+
+        if cv2.waitKey(25) & 0xFF == ord('q'):
             break
 
 cap.release()
