@@ -1,6 +1,5 @@
 
 import streamlit as st
-import numpy as np
 from personal_ia import PersonalAI
 
 
@@ -12,16 +11,13 @@ st.set_page_config(
 
 
 if "personal_ai" not in st.session_state:
-
     st.session_state.personal_ai = PersonalAI(
         file_name="flexoes.mp4",
         model_path="pose_landmarker_full.task"
     )
 
     st.session_state.personal_ai.run()
-
     st.session_state.last_frame = None
-    st.session_state.finished = False
 
 
 personal_ai = st.session_state.personal_ai
@@ -31,19 +27,12 @@ st.title("Personal AI")
 st.subheader("Contador de flexões")
 
 
-video_col, info_col = st.columns([0.65, 0.35])
-
-with video_col:
-    video_placeholder = st.empty()
-
-with info_col:
-    status_placeholder = st.empty()
-    count_placeholder = st.empty()
-    progress_placeholder = st.empty()
-
-
 @st.fragment(run_every=0.05)
 def update_interface():
+
+    video_placeholder = st.empty()
+    status_placeholder = st.empty()
+    count_placeholder = st.empty()
 
     while True:
         try:
@@ -57,7 +46,6 @@ def update_interface():
             break
 
     if st.session_state.last_frame is not None:
-
         video_placeholder.image(
             st.session_state.last_frame,
             channels="RGB",
@@ -85,17 +73,13 @@ def update_interface():
         int(count)
     )
 
-    if personal_ai.error is not None:
+    if personal_ai.error:
         st.error(personal_ai.error)
 
     if personal_ai.finished:
-        st.session_state.finished = True
-
         status_placeholder.markdown(
             "### Status: Finalizado"
         )
-
-        return
 
 
 update_interface()
