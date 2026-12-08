@@ -1,26 +1,47 @@
-import os
-import tempfile
 import streamlit as st
-from personal_ia import PersonalAI
+from personal_ia import *
 
-st.set_page_config(layout='wide')
+st.set_page_config(
+    layout='wide'
+)
 
+personalAI = PersonalAI('flexoes.mp4')
+personalAI.run(True)
 
-@st.cache_resource(show_spinner=False)
-def process():
-    output_path = os.path.join(tempfile.gettempdir(), 'flexoes_saida.mp4')
-    personal_ai = PersonalAI('flexoes.mp4')
-    count = personal_ai.process_video(output_path)
-    with open(output_path, 'rb') as f:
-        video_bytes = f.read()
-    return video_bytes, int(count)
+placeholder = st.empty()
 
+count = 0
+status = 'relaxed'
+dir = 'down'
 
-col1, col2 = st.columns([0.4, 0.6])
+while True:
+    frame, landmarks, ts = personalAI.image_q.get()
+    if frame is None:
+        break
 
-with st.spinner('Processando vídeo...'):
-    video_bytes, count = process()
+    if landmarks and len(landmarks.pose_landmarks) > 0:
+        frame, elbow_angle = personalAI.find_angle(frame, landmarks, 12, 14, 16, True)
+        frame, hip_angle = personalAI.find_angle(frame, landmarks, 11, 23, 25, True)
 
-col1.video(video_bytes, format='video/mp4', autoplay=True, muted=True, loop=True)
-col2.markdown('### **Status:** finalizado')
-col2.markdown(f'### Count: {count}')
+        elbow_angle = abs(elbow_angle)
+        hip_angle = abs(hip_angle)
+
+        if status == 'relaxed' and elbow_angle > 150 and hip_angle > 150:
+            status = 'ready'
+            dir = 'down'
+
+        if status == 'ready':
+            if dir == 'down' and elbow_angle < 90:
+                dir = 'up'
+                count += 0.5
+            elif dir == 'up' and elbow_angle > 150:
+                dir = 'down'
+                count += 0.5
+
+    with placeholder.container():
+        col1, col2 = st.columns([0.4, 0.6])
+
+        col1.image(frame)
+
+        col2.markdown('### **Status:** ' + status)
+        col2.markdown(f'### Count: {int(count)}')
