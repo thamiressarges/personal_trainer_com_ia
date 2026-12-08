@@ -3,4 +3,4 @@ opencv-python-headless
 mediapipe
 numpy
 pandas
-protobuf<5
+protobuf
