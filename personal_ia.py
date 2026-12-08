@@ -1,9 +1,11 @@
 import os
+import math
+import subprocess
 import cv2
+import imageio_ffmpeg
 import mediapipe as mp
 from mediapipe.tasks import python
 import numpy as np
-import math
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -20,7 +22,7 @@ POSE_CONNECTIONS = [
 
 
 class PersonalAI:
-    def __init__(self, file_name='flexoes.mp4', model_name='pose_landmarker_full.task', scale=0.3):
+    def __init__(self, file_name='flexoes.mp4', model_name='pose_landmarker_full.task', scale=0.4):
         self.file_name = os.path.join(BASE_DIR, file_name)
         self.model_path = os.path.join(BASE_DIR, model_name)
         self.scale = scale
@@ -87,12 +89,17 @@ class PersonalAI:
 
         return annotated_image
 
-    def frames(self, draw=True):
+    def process_video(self, output_path):
         cap = cv2.VideoCapture(self.file_name)
         fps = cap.get(cv2.CAP_PROP_FPS)
         self.fps = fps if fps and fps > 0 else 30.0
         step = int(1000 / self.fps)
         calc_ts = 0
+
+        count = 0.0
+        status = 'relaxed'
+        direction = 'down'
+        ffmpeg_proc = None
 
         try:
             with python.vision.PoseLandmarker.create_from_options(self.build_options()) as landmarker:
@@ -102,18 +109,67 @@ class PersonalAI:
                         break
 
                     frame = cv2.resize(frame, None, fx=self.scale, fy=self.scale)
-                    rgb_frame = np.ascontiguousarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+                    h, w = frame.shape[:2]
+                    h -= h % 2
+                    w -= w % 2
+                    frame = frame[:h, :w]
 
+                    rgb_frame = np.ascontiguousarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
                     mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb_frame)
 
                     calc_ts += step
                     detection_result = landmarker.detect_for_video(mp_image, calc_ts)
 
-                    if draw:
-                        frame_out = self.draw_landmarks_on_image(rgb_frame, detection_result)
-                    else:
-                        frame_out = rgb_frame
+                    out_frame = self.draw_landmarks_on_image(rgb_frame, detection_result)
 
-                    yield frame_out, detection_result, calc_ts
+                    if detection_result.pose_landmarks:
+                        out_frame, elbow_angle = self.find_angle(out_frame, detection_result, 12, 14, 16, True)
+                        out_frame, hip_angle = self.find_angle(out_frame, detection_result, 11, 23, 25, True)
+
+                        if status == 'relaxed' and elbow_angle > 150 and hip_angle > 150:
+                            status = 'ready'
+                            direction = 'down'
+
+                        if status == 'ready':
+                            if direction == 'down' and elbow_angle < 90:
+                                direction = 'up'
+                                count += 0.5
+                            elif direction == 'up' and elbow_angle > 150:
+                                direction = 'down'
+                                count += 0.5
+
+                    cv2.rectangle(out_frame, (0, 0), (w, 60), (0, 0, 0), -1)
+                    cv2.putText(out_frame, f'Status: {status}', (10, 22), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+                    cv2.putText(out_frame, f'Count: {int(count)}', (10, 50), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
+
+                    bgr_out = cv2.cvtColor(out_frame, cv2.COLOR_RGB2BGR)
+
+                    if ffmpeg_proc is None:
+                        ffmpeg_proc = subprocess.Popen(
+                            [
+                                imageio_ffmpeg.get_ffmpeg_exe(),
+                                '-y',
+                                '-f', 'rawvideo',
+                                '-pix_fmt', 'bgr24',
+                                '-s', f'{w}x{h}',
+                                '-r', str(self.fps),
+                                '-i', '-',
+                                '-an',
+                                '-vcodec', 'libx264',
+                                '-pix_fmt', 'yuv420p',
+                                '-preset', 'veryfast',
+                                '-movflags', '+faststart',
+                                output_path,
+                            ],
+                            stdin=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL,
+                        )
+
+                    ffmpeg_proc.stdin.write(bgr_out.tobytes())
         finally:
             cap.release()
+            if ffmpeg_proc is not None:
+                ffmpeg_proc.stdin.close()
+                ffmpeg_proc.wait()
+
+        return count

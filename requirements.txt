@@ -4,3 +4,4 @@ mediapipe>=0.10.30
 numpy
 pandas
 protobuf>=5.29.0
+imageio-ffmpeg
