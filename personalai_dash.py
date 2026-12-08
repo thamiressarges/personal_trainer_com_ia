@@ -1,85 +1,50 @@
-
+import time
 import streamlit as st
 from personal_ia import PersonalAI
 
+st.set_page_config(layout='wide')
 
-st.set_page_config(
-    page_title="Personal AI",
-    page_icon="💪",
-    layout="wide"
-)
+col1, col2 = st.columns([0.4, 0.6])
+video_placeholder = col1.empty()
+status_placeholder = col2.empty()
+count_placeholder = col2.empty()
 
+status_placeholder.markdown('### **Status:** relaxed')
+count_placeholder.markdown('### Count: 0')
 
-if "personal_ai" not in st.session_state:
-    st.session_state.personal_ai = PersonalAI(
-        file_name="flexoes.mp4",
-        model_path="pose_landmarker_full.task"
-    )
+personal_ai = PersonalAI('flexoes.mp4')
 
-    st.session_state.personal_ai.run()
-    st.session_state.last_frame = None
+count = 0.0
+status = 'relaxed'
+direction = 'down'
+last_time = time.time()
 
+for frame, landmarks, ts in personal_ai.frames(draw=True):
+    if landmarks and len(landmarks.pose_landmarks) > 0:
+        frame, elbow_angle = personal_ai.find_angle(frame, landmarks, 12, 14, 16, True)
+        frame, hip_angle = personal_ai.find_angle(frame, landmarks, 11, 23, 25, True)
 
-personal_ai = st.session_state.personal_ai
+        if status == 'relaxed' and elbow_angle > 150 and hip_angle > 150:
+            status = 'ready'
+            direction = 'down'
 
+        if status == 'ready':
+            if direction == 'down' and elbow_angle < 90:
+                direction = 'up'
+                count += 0.5
+            elif direction == 'up' and elbow_angle > 150:
+                direction = 'down'
+                count += 0.5
 
-st.title("Personal AI")
-st.subheader("Contador de flexões")
+    video_placeholder.image(frame, channels='RGB', use_container_width=True)
+    status_placeholder.markdown('### **Status:** ' + status)
+    count_placeholder.markdown(f'### Count: {int(count)}')
 
+    elapsed = time.time() - last_time
+    wait = (1.0 / personal_ai.fps) - elapsed
+    if wait > 0:
+        time.sleep(wait)
+    last_time = time.time()
 
-@st.fragment(run_every=0.05)
-def update_interface():
-
-    video_placeholder = st.empty()
-    status_placeholder = st.empty()
-    count_placeholder = st.empty()
-
-    while True:
-        try:
-            frame, count, status = personal_ai.image_q.get_nowait()
-
-            st.session_state.last_frame = frame
-            st.session_state.count = count
-            st.session_state.status = status
-
-        except Exception:
-            break
-
-    if st.session_state.last_frame is not None:
-        video_placeholder.image(
-            st.session_state.last_frame,
-            channels="RGB",
-            use_container_width=True
-        )
-
-    status = getattr(
-        st.session_state,
-        "status",
-        personal_ai.status
-    )
-
-    count = getattr(
-        st.session_state,
-        "count",
-        personal_ai.count
-    )
-
-    status_placeholder.markdown(
-        f"### Status: {status}"
-    )
-
-    count_placeholder.metric(
-        "Flexões realizadas",
-        int(count)
-    )
-
-    if personal_ai.error:
-        st.error(personal_ai.error)
-
-    if personal_ai.finished:
-        status_placeholder.markdown(
-            "### Status: Finalizado"
-        )
-
-
-update_interface()
+status_placeholder.markdown('### **Status:** finalizado')
+count_placeholder.markdown(f'### Count: {int(count)}')
