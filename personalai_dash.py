@@ -5,10 +5,16 @@ st.set_page_config(
     layout='wide'
 )
 
-personalAI = PersonalAI('flexoes.mp4')
-personalAI.run(True)
+if 'personal_ai' not in st.session_state:
+    st.session_state.personal_ai = PersonalAI('flexoes.mp4')
+    st.session_state.thread = st.session_state.personal_ai.run(True)
 
-placeholder = st.empty()
+personalAI = st.session_state.personal_ai
+
+col1, col2 = st.columns([0.4, 0.6])
+video_placeholder = col1.empty()
+status_placeholder = col2.empty()
+count_placeholder = col2.empty()
 
 count = 0
 status = 'relaxed'
@@ -38,10 +44,6 @@ while True:
                 dir = 'down'
                 count += 0.5
 
-    with placeholder.container():
-        col1, col2 = st.columns([0.4, 0.6])
-
-        col1.image(frame)
-
-        col2.markdown('### **Status:** ' + status)
-        col2.markdown(f'### Count: {int(count)}')
+    video_placeholder.image(frame, channels='RGB', clamp=True)
+    status_placeholder.markdown('### **Status:** ' + status)
+    count_placeholder.markdown(f'### Count: {int(count)}')
