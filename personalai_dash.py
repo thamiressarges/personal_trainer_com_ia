@@ -1,73 +1,47 @@
-import time
-import cv2
 import streamlit as st
-from personal_ia import PersonalAI
+from personal_ia import *
 
+st.set_page_config(
+    layout='wide'
+)
 
-@st.cache_data(show_spinner=False)
-def processar(file_name):
-    cap = cv2.VideoCapture(file_name)
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    cap.release()
+personalAI = PersonalAI('flexoes.mp4')
+personalAI.run(True)
 
-    ai = PersonalAI(file_name)
-    ai.run(draw=True, display=False)
+placeholder = st.empty()
 
-    frames = []
-    dados = []
-    repeticoes = 0
-    status = 'subindo'
-    angulo = 0
+count = 0
+status = 'relaxed'
+dir = 'down'
 
-    while True:
-        frame, result, ts = ai.image_q.get()
-        if frame is None:
-            break
+while True:
+    frame, landmarks, ts = personalAI.image_q.get()
+    if frame is None:
+        break
 
-        if result.pose_landmarks:
-            _, angulo = ai.find_angle(frame, result, 11, 13, 15, draw=False)
-            angulo = abs(angulo)
-            if angulo > 180:
-                angulo = 360 - angulo
+    if landmarks and len(landmarks.pose_landmarks) > 0:
+        frame, elbow_angle = personalAI.find_angle(frame, landmarks, 12, 14, 16, True)
+        frame, hip_angle = personalAI.find_angle(frame, landmarks, 11, 23, 25, True)
 
-            if angulo < 90 and status == 'subindo':
-                status = 'descendo'
-            elif angulo > 160 and status == 'descendo':
-                status = 'subindo'
-                repeticoes += 1
+        elbow_angle = abs(elbow_angle)
+        hip_angle = abs(hip_angle)
 
-        ok, jpg = cv2.imencode('.jpg', cv2.cvtColor(frame, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 80])
-        frames.append(jpg.tobytes())
-        dados.append({'reps': repeticoes, 'status': status, 'angle': int(angulo)})
+        if status == 'relaxed' and elbow_angle > 150 and hip_angle > 150:
+            status = 'ready'
+            dir = 'down'
 
-    return frames, dados, fps
+        if status == 'ready':
+            if dir == 'down' and elbow_angle < 90:
+                dir = 'up'
+                count += 0.5
+            elif dir == 'up' and elbow_angle > 150:
+                dir = 'down'
+                count += 0.5
 
+    with placeholder.container():
+        col1, col2 = st.columns([0.4, 0.6])
 
-with st.spinner('Processando vídeo...'):
-    frames, dados, fps = processar('flexoes.mp4')
+        col1.image(frame)
 
-col_video, col_info = st.columns([2, 1])
-
-with col_video:
-    video_box = st.empty()
-
-with col_info:
-    reps_box = st.empty()
-    status_box = st.empty()
-    angle_box = st.empty()
-
-if st.button('Iniciar'):
-    passo = 2
-    atraso = passo / fps
-
-    for i in range(0, len(frames), passo):
-        inicio = time.time()
-
-        video_box.image(frames[i], use_container_width=True)
-        reps_box.metric('Repetições', dados[i]['reps'])
-        status_box.metric('Status', dados[i]['status'])
-        angle_box.metric('Ângulo', f"{dados[i]['angle']}°")
-
-        restante = atraso - (time.time() - inicio)
-        if restante > 0:
-            time.sleep(restante)
+        col2.markdown('### **Status:** ' + status)
+        col2.markdown(f'### Count: {int(count)}')
